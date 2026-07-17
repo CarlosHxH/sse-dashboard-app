@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard SSE + myORM</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="bg-gray-50 text-gray-800 min-h-screen p-4 md:p-6 font-sans">
+    
+    <main class="max-w-6xl mx-auto space-y-6">
+      <!-- Header -->
+      <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-5">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight text-gray-900">Painel Real-time</h1>
+          <p class="text-xs text-gray-500">Métricas e controle de usuários ativos</p>
+        </div>
+        <span id="status" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 transition-all duration-300">
+          <span class="h-2 w-2 rounded-full bg-red-500 animate-pulse"></span> Desconectado
+        </span>
+      </header>
+
+      <!-- Grid de Métricas -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl p-5 shadow-sm border border-gray-100 flex flex-col justify-between">
+          <div>
+            <h3 class="text-xs font-bold text-gray-400 uppercase">Vendas de Hoje</h3>
+            <div id="vendas_hoje" class="text-3xl font-extrabold text-gray-900 mt-1">R$ 0,00</div>
+          </div>
+          <div id="vendas_hoje_time" class="text-[11px] text-gray-400 mt-3 italic">Aguardando dados...</div>
+        </div>
+        <div class="bg-white rounded-xl p-5 shadow-sm border border-gray-100 flex flex-col justify-between">
+          <div>
+            <h3 class="text-xs font-bold text-gray-400 uppercase">Usuários Ativos</h3>
+            <div id="usuarios_ativos" class="text-3xl font-extrabold text-gray-900 mt-1">0</div>
+          </div>
+          <div id="usuarios_ativos_time" class="text-[11px] text-gray-400 mt-3 italic">Aguardando dados...</div>
+        </div>
+      </section>
+
+      <!-- Ações de Teste -->
+      <section class="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+        <h3 class="text-xs font-semibold text-gray-400 uppercase mb-3">Ações de Teste</h3>
+        <div class="flex flex-wrap gap-2 text-xs font-medium">
+          <button onclick="apiCall('/api/metrics', 'POST', [{id:'vendas_hoje',value:rand(1500,9500)}])" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm active:scale-95 transition-all cursor-pointer">📊 Métricas</button>
+          <button onclick="apiCall('/api/notifications', 'POST', {message:`Novo pagamento de R$ ${rand(1500,9000).toFixed(2)} confirmado!`})" class="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm active:scale-95 transition-all cursor-pointer">🔔 Notificação</button>
+          <button onclick="apiCall('/api/users', 'POST', {email:`user_${Math.floor(rand(100,999))}@suporte.com`,password:'123'})" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm active:scale-95 transition-all cursor-pointer">➕ Usuário</button>
+        </div>
+      </section>
+
+      <!-- Tabela de Usuários -->
+      <section class="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
+        <h2 class="text-base font-bold text-gray-900 mb-3">👥 Usuários Registrados</h2>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200 text-sm">
+            <thead class="bg-gray-50 text-gray-600 font-medium">
+              <tr>
+                <th class="px-4 py-2.5 text-left">ID</th>
+                <th class="px-4 py-2.5 text-left">E-mail</th>
+                <th class="px-4 py-2.5 text-left">Status</th>
+                <th class="px-4 py-2.5 text-center">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="user-table-body" class="divide-y divide-gray-100 text-gray-700">
+              <tr><td colspan="4" class="px-4 py-4 text-center text-gray-400 italic">Carregando...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Modal de Exclusão (HTML5 Dialog) -->
+    <dialog id="delete-modal" class="backdrop:bg-gray-900/40 rounded-xl shadow-2xl p-6 max-w-sm w-full border border-gray-100 text-center space-y-4 focus:outline-none">
+      <div class="text-3xl">⚠️</div>
+      <h3 class="text-lg font-bold text-gray-900">Confirmar Exclusão</h3>
+      <p class="text-sm text-gray-500">Você tem certeza que deseja remover este usuário? Esta ação não pode ser desfeita.</p>
+      <div class="flex justify-center gap-2 text-sm font-medium pt-2">
+        <button onclick="document.getElementById('delete-modal').close()" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg cursor-pointer transition-all">Cancelar</button>
+        <button id="confirm-delete-btn" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg cursor-pointer transition-all">Remover</button>
+      </div>
+    </dialog>
+
+    <!-- Container Toasts -->
+    <div id="notification-area" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"></div>
+
+    <script>
+      const statusBadge = document.getElementById("status");
+      const userTableBody = document.getElementById("user-table-body");
+      let userIdToDelete = null;
+
+      // Utilitários Reutilizáveis
+      const rand = (min, max) => Math.random() * (max - min) + min;
+      const apiCall = (url, method = 'GET', body = null) => fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : null });
+
+      // Atualiza Cards de Métricas
+      function updateMetricUI(id, value, updatedAt) {
+        const el = document.getElementById(id), timeEl = document.getElementById(`${id}_time`);
+        if (el) el.innerText = id === "vendas_hoje" ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value) : value;
+        if (timeEl) timeEl.innerText = `Atualizado em: ${new Date(updatedAt || Date.now()).toLocaleTimeString("pt-BR")}`;
+      }
+
+      // Renderiza ou Atualiza Linha na Tabela
+      function appendUserToTable(user) {
+        if(userTableBody.querySelector('[colspan]')) userTableBody.innerHTML = '';
+        document.getElementById(`user-row-${user.id}`)?.remove();
+
+        const row = document.createElement("tr");
+        row.id = `user-row-${user.id}`;
+        row.className = "hover:bg-gray-50 transition-all duration-200";
+        const isActive = user.active === 1 || user.active === true || user.active === 'TRUE';
+
+        row.innerHTML = `
+          <td class="px-4 py-2.5 font-mono text-xs text-gray-500">${user.id}</td>
+          <td class="px-4 py-2.5 font-medium text-gray-900">${user.email}</td>
+          <td class="px-4 py-2.5">
+            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium ${isActive ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'}">${isActive ? 'Ativo' : 'Inativo'}</span>
+          </td>
+          <td class="px-4 py-2.5 text-center space-x-1">
+            <button onclick="apiCall('/api/users/${user.id}', 'PUT', { active: ${!isActive} })" class="text-xs bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded cursor-pointer transition-all">🔄</button>
+            <button onclick="openDeleteModal(${user.id})" class="text-xs bg-red-50 hover:bg-red-100 text-red-600 px-2 py-1 rounded cursor-pointer transition-all">🗑️</button>
+          </td>
+        `;
+        userTableBody.appendChild(row);
+      }
+
+      // Gerenciamento do Modal de Exclusão Nativo
+      function openDeleteModal(id) {
+        userIdToDelete = id;
+        document.getElementById("delete-modal").showModal();
+      }
+
+      document.getElementById("confirm-delete-btn").onclick = () => {
+        if (userIdToDelete) {
+          apiCall(`/api/users/${userIdToDelete}`, 'DELETE');
+          document.getElementById("delete-modal").close();
+        }
+      };
+
+      // Toasts Reativos Animados
+      function showNotification(message) {
+        const area = document.getElementById("notification-area"), toast = document.createElement("div");
+        toast.className = "pointer-events-auto bg-gray-900 text-white rounded-xl p-3.5 shadow-xl flex items-center gap-2.5 text-xs font-medium border border-gray-800 transform translate-x-full opacity-0 transition-all duration-300 ease-out";
+        toast.innerHTML = `<span>🔔</span><p class="flex-1">${message}</p>`;
+        area.appendChild(toast);
+
+        requestAnimationFrame(() => toast.classList.remove("translate-x-full", "opacity-0"));
+        setTimeout(() => {
+          toast.classList.add("translate-x-full", "opacity-0");
+          setTimeout(() => toast.remove(), 300);
+        }, 3500);
+      }
+
+      // Conexão SSE unificada
+      const eventSource = new EventSource("/api/events");
+      
+      const updateStatus = (text, bg, textCol) => {
+        statusBadge.innerHTML = `<span class="h-2 w-2 rounded-full ${textCol === 'text-green-800' ? 'bg-green-500' : 'bg-yellow-500'} animate-pulse"></span> ${text}`;
+        statusBadge.className = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${bg} ${textCol} transition-all duration-300`;
+      };
+
+      eventSource.onopen = () => updateStatus("Conectado via SSE", "bg-green-100", "text-green-800");
+      eventSource.onerror = () => updateStatus("Reconectando...", "bg-yellow-100", "text-yellow-800");
+
+      // Mapeamento de Eventos Dinâmicos do Servidor
+      const eventsMap = {
+        metric_update: data => updateMetricUI(data.id, data.value, data.updated_at),
+        notification: data => showNotification(data.message),
+        user_created: data => appendUserToTable(data),
+        user_updated: data => { appendUserToTable(data); showNotification(`Usuário ${data.email} atualizado.`); },
+        user_deleted: data => {
+          const row = document.getElementById(`user-row-${data.id}`);
+          row?.classList.add("opacity-0", "scale-95");
+          setTimeout(() => { row?.remove(); if(!userTableBody.children.length) userTableBody.innerHTML = '<tr><td colspan="4" class="px-4 py-4 text-center text-gray-400 italic">Nenhum usuário.</td></tr>'; }, 200);
+          showNotification(`Usuário #${data.id} removido.`);
+        }
+      };
+
+      Object.entries(eventsMap).forEach(([event, handler]) => {
+        eventSource.addEventListener(event, e => handler(JSON.parse(e.data)));
+      });
+
+      // Cargas Iniciais estruturadas
+      async function init() {
+        try {
+          const [dashboardRes, usersRes] = await Promise.all([fetch("/api/dashboard"), fetch("/api/users")]);
+          const [metrics, users] = await Promise.all([dashboardRes.json(), usersRes.json()]);
+          
+          metrics.forEach(m => updateMetricUI(m.id, m.value, m.updated_at));
+          userTableBody.innerHTML = "";
+          if (!users.length) userTableBody.innerHTML = '<tr><td colspan="4" class="px-4 py-4 text-center text-gray-400 italic">Nenhum usuário.</td></tr>';
+          else users.forEach(u => appendUserToTable(u));
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      init();
+    </script>
+  </body>
+</html>
