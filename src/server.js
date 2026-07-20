@@ -63,7 +63,7 @@ try {
 // ==========================================
 const app = express();
 app.use(express.json());
-app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), 'public')));
+app.use(express.static(path.join(path.dirname(fileURLToPath(import.meta.url)), '../public')));
 
 const PORT = process.env.PORT || 3000;
 const dbEvents = new EventEmitter();
@@ -104,10 +104,7 @@ function syncActiveUsersMetric() {
 // 4. ENDPOINTS DA API
 // ==========================================
 
-app.get('/api/dashboard', (req, res) => {
-  try { res.json(DB.db.prepare('SELECT * FROM metrics').all()); } 
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
+app.get('/api/dashboard', (req, res) => { try { res.json(Metric.find())} catch (err) { res.status(500).json({ error: err.message }) }});
 
 app.post('/api/metrics', (req, res) => {
   if (!Array.isArray(req.body)) return res.status(400).json({ error: 'Requer um array de métricas.' });
@@ -137,9 +134,8 @@ app.post('/api/notifications', (req, res) => {
 });
 
 // CRUD de Usuários Otimizado
-app.get('/api/users', (req, res) => {
-  try { res.json(User.find()); } catch (err) { res.status(500).json({ error: err.message }); }
-});
+app.get('/api/users', (req, res) => {try { res.json(User.find()) } catch (err) { res.status(500).json({ error: err.message }) }});
+
 app.post('/api/users', (req, res) => {
   try {
     const user = User.create(req.body);
